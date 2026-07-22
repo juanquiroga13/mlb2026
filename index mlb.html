@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Modelo MLB 2026 - Rentabilidad y Predicciones</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background: #0f1117;
+    color: #e6e6e6;
+    margin: 0;
+    padding: 20px;
+  }
+  h1 { color: #4dd0e1; text-align: center; margin-bottom: 5px; }
+  .subtitle { text-align: center; color: #9aa0a6; margin-bottom: 25px; font-size: 14px; }
+  .panel {
+    background: #1a1d27;
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 25px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+  .panel h2 { margin-top: 0; color: #ffb74d; font-size: 18px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 8px 10px; text-align: center; border-bottom: 1px solid #2a2e3a; }
+  th { background: #22262f; color: #4dd0e1; position: sticky; top: 0; }
+  tr:hover { background: #22262f; }
+  tr.best-ev { background: #123324 !important; }
+  .pos { color: #66bb6a; font-weight: bold; }
+  .neg { color: #ef5350; font-weight: bold; }
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 15px; }
+  input, button, select {
+    background: #22262f; border: 1px solid #333844; color: #e6e6e6;
+    padding: 8px 12px; border-radius: 8px; font-size: 13px;
+  }
+  input.odds { width: 80px; }
+  button { background: #4dd0e1; color: #0f1117; font-weight: bold; cursor: pointer; border: none; }
+  button:hover { background: #26c6da; }
+  button.small { padding: 5px 10px; font-size: 12px; }
+  .status { font-size: 12px; color: #9aa0a6; margin-top: 8px; }
+  .matchup-row { display: grid; grid-template-columns: 1fr 1fr 100px 100px 100px; gap: 8px; align-items:center; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; }
+  .badge-value { background: #1b3b2f; color: #66bb6a; }
+  .badge-novalue { background: #3b1b1b; color: #ef5350; }
+  .badge-rec { background: #2a2350; color: #b39ddb; }
+  .highlight-box {
+    background: #123324; border: 1px solid #2e7d54; border-radius: 10px;
+    padding: 12px 16px; margin-bottom: 15px; font-size: 14px;
+  }
+  small { color: #7d8590; }
+</style>
+</head>
+<body>
+
+<h1>⚾ Modelo MLB 2026: Ganadores, Runs, Bateo y Ponches</h1>
+<p class="subtitle">Datos en vivo desde MLB Stats API · Actualiza automáticamente cada 6 horas</p>
+
+<div class="panel">
+  <div class="controls">
+    <button onclick="actualizarTodo()">🔄 Actualizar ahora</button>
+    <span class="status" id="statusText">Sin datos cargados aún.</span>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>0. Partidos de hoy — Valor Esperado (EV) por juego</h2>
+  <small>Ingresa la cuota americana del mercado para cada lado (ej: -135 o +120) y calcula el EV. El de mayor valor se resalta en verde.</small>
+  <div id="mejorEvBox" class="highlight-box" style="display:none;"></div>
+  <table id="tablaGamesEV">
+    <thead>
+      <tr><th>Visitante</th><th>Local</th><th>Prob. Visitante</th><th>Prob. Local</th>
+      <th>Cuota Visit.</th><th>Cuota Local</th><th>EV Visit.</th><th>EV Local</th><th></th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>0.1 Recomendaciones de jugadores para apostar hoy</h2>
+  <small>Cruce entre líderes de ponches/bateo de la temporada y los partidos programados hoy, con el rival que enfrentan.</small>
+  <table id="tablaRecomendaciones">
+    <thead>
+      <tr><th>Jugador</th><th>Equipo</th><th>Rival hoy</th><th>Métrica</th><th>Contexto</th><th>Recomendación</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>0.2 Modelo Avanzado de Props (Poisson + Forma Reciente)</h2>
+  <small>Compara el promedio de temporada del jugador con su forma en los últimos 10 juegos y el ritmo del rival de hoy. Calcula la probabilidad real de superar una línea de props usando distribución de Poisson.</small>
+  <div class="controls">
+    <select id="selJugadorProp"></select>
+    <select id="tipoProp">
+      <option value="SO">Ponches (lanzador)</option>
+      <option value="H">Hits (bateador)</option>
+    </select>
+    <input type="number" id="lineaProp" placeholder="Línea (ej: 6.5)" step="0.5">
+    <button onclick="calcularProbabilidadProp()">Calcular Probabilidad</button>
+  </div>
+  <div id="resultadoProp" style="margin-top:12px; font-size:14px;"></div>
+  <table id="tablaFormaReciente" style="margin-top:10px;">
+    <thead>
+      <tr><th>Jugador</th><th>Rival hoy</th><th>Prom. temporada</th><th>Prom. últimos 10J</th><th>Tendencia</th><th>Ajuste por rival</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>1. Standings + Probabilidad Pitagórica (Win%)</h2>
+  <small>Basado en RS²/(RS²+RA²). Más estable que el récord real para medir fuerza de equipo.</small>
+  <table id="tablaStandings">
+    <thead>
+      <tr><th>Equipo</th><th>W</th><th>L</th><th>RS</th><th>RA</th><th>RS/G</th><th>RA/G</th><th>PythW%</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>2. Calculadora de Valor Esperado (EV) — Moneyline</h2>
+  <small>Selecciona dos equipos e ingresa la cuota americana del mercado para ver si hay valor.</small>
+  <div class="controls">
+    <select id="selEquipoA"></select>
+    <span>vs</span>
+    <select id="selEquipoB"></select>
+    <input type="number" id="cuotaMercado" placeholder="Cuota mercado (ej: -135)">
+    <button onclick="calcularEV()">Calcular EV</button>
+  </div>
+  <div id="resultadoEV" style="margin-top:12px; font-size:14px;"></div>
+</div>
+
+<div class="panel">
+  <h2>3. Total de Carreras por Equipo (Over/Under)</h2>
+  <small>Promedio de carreras anotadas + permitidas por juego. Útil para líneas de "total runs".</small>
+  <table id="tablaRuns">
+    <thead>
+      <tr><th>Equipo</th><th>RS/G</th><th>RA/G</th><th>Total Runs/G</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>4. Líderes de Ponches (Pitcheo) — Props Individuales</h2>
+  <small>Útil para mercados de "over/under ponches" de un lanzador titular.</small>
+  <table id="tablaSO">
+    <thead>
+      <tr><th>#</th><th>Jugador</th><th>Equipo</th><th>Ponches (SO)</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h2>5. Líderes de Bateo — AVG</h2>
+  <small>Bateadores más productivos de la temporada, útil para props de hits/HR.</small>
+  <table id="tablaBateo">
+    <thead>
+      <tr><th>#</th><th>Jugador</th><th>Equipo</th><th>AVG</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script>
+const SEASON = 2026;
+let teamsData = [];
+let soLeadersGlobal = [];
+let batLeadersGlobal = [];
+let gamesToday = [];
+let jugadoresPropData = [];
+let mejorEvGlobal = { valor: -Infinity, descripcion: "" };
+
+function hoyISO() {
+  const d = new Date();
+  return d.toISOString().split("T")[0];
+}
+
+async function fetchStandings() {
+  const url = `https://statsapi.mlb.com/api/v1/standings?leagueId=103,104&season=${SEASON}&standingsTypes=regularSeason`;
+  const res = await fetch(url);
+  const data = await res.json();
+  const equipos = [];
+  data.records.forEach(div => {
+    div.teamRecords.forEach(t => {
+      const rs = t.runsScored || 0;
+      const ra = t.runsAllowed || 0;
+      const gp = (t.wins || 0) + (t.losses || 0);
+      equipos.push({
+        id: t.team.id, nombre: t.team.name, wins: t.wins, losses: t.losses,
+        RS: rs, RA: ra, GP: gp,
+        RS_G: gp ? rs / gp : 0, RA_G: gp ? ra / gp : 0,
+        PythW: (rs ** 2) / ((rs ** 2) + (ra ** 2) || 1)
+      });
+    });
+  });
+  return equipos.sort((a, b) => b.PythW - a.PythW);
+}
+
+async function fetchStrikeoutLeaders() {
+  const url = `https://statsapi.mlb.com/api/v1/stats/leaders?leaderCategories=strikeOuts&season=${SEASON}&sportId=1&limit=15`;
+  const res = await fetch(url);
+  const data = await res.json();
+  const leaders = data.leagueLeaders?.[0]?.leaders || [];
+  return leaders.map(l => ({
+    rank: l.rank, nombre: l.person.fullName, equipo: l.team?.name || "-",
+    equipoId: l.team?.id, valor: l.value
+  }));
+}
+
+async function fetchBattingLeaders() {
+  const url = `https://statsapi.mlb.com/api/v1/stats/leaders?leaderCategories=battingAverage&season=${SEASON}&sportId=1&limit=15`;
+  const res = await fetch(url);
+  const data = await res.json();
+  const leaders = data.leagueLeaders?.[0]?.leaders || [];
+  return leaders.map(l => ({
+    rank: l.rank, nombre: l.person.fullName, equipo: l.team?.name || "-",
+    equipoId: l.team?.id, avg: l.value
+  }));
+}
+
+async function fetchTodayGames() {
+  const fecha = hoyISO();
+  const url = `https://statsapi.mlb.com/api/v1/schedule?sportId=1&date=${fecha}&hydrate=probablePitcher,team`;
+  const res = await fetch(url);
+  const data = await res.json();
+  const juegos = [];
+  (data.dates || []).forEach(d => {
+    (d.games || []).forEach(g => {
+      juegos.push({
+        gamePk: g.gamePk,
+        homeId: g.teams.home.team.id, awayId: g.teams.away.team.id,
+        homeName: g.teams.home.team.name, awayName: g.teams.away.team.name,
+        homePitcher: g.teams.home.probablePitcher?.fullName || "Por confirmar",
+        awayPitcher: g.teams.away.probablePitcher?.fullName || "Por confirmar",
+        homePitcherId: g.teams.home.probablePitcher?.id,
+        awayPitcherId: g.teams.away.probablePitcher?.id
+      });
+    });
+  });
+  return juegos;
+}
+
+async function fetchGameLog(personId, group) {
+  try {
+    const url = `https://statsapi.mlb.com/api/v1/people/${personId}/stats?stats=gameLog&group=${group}&season=${SEASON}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const splits = data.stats?.[0]?.splits || [];
+    return splits.slice(-10);
+  } catch (e) { return []; }
+}
+
+function promedio(arr) {
+  if (arr.length === 0) return 0;
+  return arr.reduce((a, b) => a + b, 0) / arr.length;
+}
+function factorial(n) { return n <= 1 ? 1 : n * factorial(n - 1); }
+function poissonProb(k, lambda) { return (Math.exp(-lambda) * Math.pow(lambda, k)) / factorial(k); }
+function probOverPoisson(line, lambda) {
+  let probUnderOrEqual = 0;
+  for (let k = 0; k <= Math.floor(line); k++) probUnderOrEqual += poissonProb(k, lambda);
+  return 1 - probUnderOrEqual;
+}
+function moneylineFair(p) { return p > 0.5 ? Math.round(-100 * p / (1 - p)) : Math.round(100 * (1 - p) / p); }
+function impliedProb(american) { return american > 0 ? 100 / (american + 100) : (-american) / (-american + 100); }
+function payoutFromOdds(american, stake) { return american > 0 ? stake * (american / 100) : stake * (100 / Math.abs(american)); }
+function winProbHeadToHead(pa, pb) { return (pa * (1 - pb)) / (pa * (1 - pb) + pb * (1 - pa)); }
+
+function renderStandings(equipos) {
+  const tbody = document.querySelector("#tablaStandings tbody");
+  tbody.innerHTML = "";
+  equipos.forEach(e => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${e.nombre}</td><td>${e.wins}</td><td>${e.losses}</td>
+      <td>${e.RS}</td><td>${e.RA}</td>
+      <td>${e.RS_G.toFixed(2)}</td><td>${e.RA_G.toFixed(2)}</td>
+      <td>${(e.PythW * 100).toFixed(1)}%</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderRuns(equipos) {
+  const tbody = document.querySelector("#tablaRuns tbody");
+  tbody.innerHTML = "";
+  const ordenado = [...equipos].sort((a, b) => (b.RS_G + b.RA_G) - (a.RS_G + a.RA_G));
+  ordenado.forEach(e => {
+    const total = e.RS_G + e.RA_G;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${e.nombre}</td><td>${e.RS_G.toFixed(2)}</td><td>${e.RA_G.toFixed(2)}</td><td><b>${total.toFixed(2)}</b></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderSO(leaders) {
+  const tbody = document.querySelector("#tablaSO tbody");
+  tbody.innerHTML = "";
+  leaders.forEach(l => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${l.rank}</td><td>${l.nombre}</td><td>${l.equipo}</td><td>${l.valor}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderBateo(leaders) {
+  const tbody = document.querySelector("#tablaBateo tbody");
+  tbody.innerHTML = "";
+  leaders.forEach(l => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${l.rank}</td><td>${l.nombre}</td><td>${l.equipo}</td><td>${l.avg}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function poblarSelectores(equipos) {
+  const selA = document.getElementById("selEquipoA");
+  const selB = document.getElementById("selEquipoB");
+  selA.innerHTML = ""; selB.innerHTML = "";
+  equipos.forEach(e => {
+    const optA = document.createElement("option");
+    optA.value = e.nombre; optA.textContent = e.nombre;
+    const optB = optA.cloneNode(true);
+    selA.appendChild(optA); selB.appendChild(optB);
+  });
+}
+
+function calcularEV() {
+  const nombreA = document.getElementById("selEquipoA").value;
+  const nombreB = document.getElementById("selEquipoB").value;
+  const cuota = parseFloat(document.getElementById("cuotaMercado").value);
+  const eqA = teamsData.find(e => e.nombre === nombreA);
+  const eqB = teamsData.find(e => e.nombre === nombreB);
+  const div = document.getElementById("resultadoEV");
+  if (!eqA || !eqB || isNaN(cuota)) {
+    div.innerHTML = `<span class="neg">Completa ambos equipos y una cuota válida.</span>`;
+    return;
+  }
+  const pModelo = winProbHeadToHead(eqA.PythW, eqB.PythW);
+  const fair = moneylineFair(pModelo);
+  const implied = impliedProb(cuota);
+  const stake = 100;
+  const payout = payoutFromOdds(cuota, stake);
+  const ev = pModelo * payout - (1 - pModelo) * stake;
+  const badge = ev > 0
+    ? `<span class="badge badge-value">✅ VALOR (+EV)</span>`
+    : `<span class="badge badge-novalue">❌ SIN VALOR (-EV)</span>`;
+  div.innerHTML = `
+    <div class="matchup-row">
+      <div>Prob. modelo (${eqA.nombre}): <b>${(pModelo * 100).toFixed(1)}%</b></div>
+      <div>Cuota justa: <b>${fair}</b></div>
+      <div>Prob. implícita mercado: <b>${(implied * 100).toFixed(1)}%</b></div>
+      <div>EV por $100: <b class="${ev > 0 ? 'pos' : 'neg'}">$${ev.toFixed(2)}</b></div>
+      <div>${badge}</div>
+    </div>`;
+}
+
+function renderGamesEV(juegos) {
+  const tbody = document.querySelector("#tablaGamesEV tbody");
+  tbody.innerHTML = "";
+  document.getElementById("mejorEvBox").style.display = "none";
+  if (juegos.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="9">No hay partidos programados hoy.</td></tr>`;
+    return;
+  }
+  juegos.forEach((g, idx) => {
+    const eqHome = teamsData.find(e => e.id === g.homeId);
+    const eqAway = teamsData.find(e => e.id === g.awayId);
+    if (!eqHome || !eqAway) return;
+    const pHome = winProbHeadToHead(eqHome.PythW, eqAway.PythW);
+    const pAway = 1 - pHome;
+    const tr = document.createElement("tr");
+    tr.id = `game-row-${idx}`;
+    tr.innerHTML = `
+      <td>${g.awayName}</td><td>${g.homeName}</td>
+      <td>${(pAway * 100).toFixed(1)}%</td><td>${(pHome * 100).toFixed(1)}%</td>
+      <td><input class="odds" type="number" id="oddsAway${idx}" placeholder="+150"></td>
+      <td><input class="odds" type="number" id="oddsHome${idx}" placeholder="-135"></td>
+      <td id="evAway${idx}">-</td><td id="evHome${idx}">-</td>
+      <td><button class="small" onclick="calcularEVJuego(${idx}, ${pAway}, ${pHome})">Calcular</button></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function calcularEVJuego(idx, pAway, pHome) {
+  const oddsAway = parseFloat(document.getElementById(`oddsAway${idx}`).value);
+  const oddsHome = parseFloat(document.getElementById(`oddsHome${idx}`).value);
+  const stake = 100;
+  if (!isNaN(oddsAway)) {
+    const payout = payoutFromOdds(oddsAway, stake);
+    const ev = pAway * payout - (1 - pAway) * stake;
+    document.getElementById(`evAway${idx}`).innerHTML = `<b class="${ev > 0 ? 'pos' : 'neg'}">$${ev.toFixed(2)}</b>`;
+    checarMejorEV(ev, idx, "visitante");
+  }
+  if (!isNaN(oddsHome)) {
+    const payout = payoutFromOdds(oddsHome, stake);
+    const ev = pHome * payout - (1 - pHome) * stake;
+    document.getElementById(`evHome${idx}`).innerHTML = `<b class="${ev > 0 ? 'pos' : 'neg'}">$${ev.toFixed(2)}</b>`;
+    checarMejorEV(ev, idx, "local");
+  }
+}
+
+function checarMejorEV(ev, idx, lado) {
+  if (ev > mejorEvGlobal.valor) {
+    mejorEvGlobal = { valor: ev, idx, lado };
+    document.querySelectorAll("#tablaGamesEV tbody tr").forEach(r => r.classList.remove("best-ev"));
+    const row = document.getElementById(`game-row-${idx}`);
+    if (row) row.classList.add("best-ev");
+    const box = document.getElementById("mejorEvBox");
+    const juego = gamesToday[idx];
+    const equipo = lado === "local" ? juego.homeName : juego.awayName;
+    box.style.display = "block";
+    box.innerHTML = `🏆 <b>Mejor valor del día:</b> ${equipo} (${lado}) con EV de <b class="pos">$${ev.toFixed(2)}</b> por cada $100 apostados.`;
+  }
+}
+
+async function renderRecomendaciones(juegos, soLeaders, batLeaders) {
+  const tbody = document.querySelector("#tablaRecomendaciones tbody");
+  tbody.innerHTML = "";
+  const equiposHoy = {};
+  juegos.forEach(g => {
+    equiposHoy[g.homeId] = { rivalId: g.awayId, rivalNombre: g.awayName, pitcherRival: g.awayPitcher };
+    equiposHoy[g.awayId] = { rivalId: g.homeId, rivalNombre: g.homeName, pitcherRival: g.homePitcher };
+  });
+  let filas = [];
+  soLeaders.forEach(l => {
+    const info = equiposHoy[l.equipoId];
+    if (!info) return;
+    const rival = teamsData.find(e => e.id === info.rivalId);
+    const rivalKProne = rival ? (rival.RA_G > 4.3 ? "Ofensiva vulnerable a ponches" : "Ofensiva disciplinada") : "Sin datos";
+    filas.push({
+      jugador: l.nombre, equipo: l.equipo, rival: info.rivalNombre,
+      metrica: `${l.valor} SO temporada`, contexto: rivalKProne,
+      rec: rival && rival.RA_G > 4.3 ? "Over ponches favorable" : "Precaución con el over"
+    });
+  });
+  batLeaders.forEach(l => {
+    const info = equiposHoy[l.equipoId];
+    if (!info) return;
+    const rival = teamsData.find(e => e.id === info.rivalId);
+    const pitcheoDebil = rival ? (rival.RA_G > 4.5 ? "Pitcheo rival débil (permite muchas carreras)" : "Pitcheo rival sólido") : "Sin datos";
+    filas.push({
+      jugador: l.nombre, equipo: l.equipo, rival: info.rivalNombre,
+      metrica: `AVG ${l.avg}`, contexto: pitcheoDebil,
+      rec: rival && rival.RA_G > 4.5 ? "Over hits/HR favorable" : "Prop más riesgosa"
+    });
+  });
+  filas.slice(0, 12).forEach(f => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${f.jugador}</td><td>${f.equipo}</td><td>vs ${f.rival}</td>
+      <td>${f.metrica}</td><td>${f.contexto}</td>
+      <td><span class="badge badge-rec">${f.rec}</span></td>`;
+    tbody.appendChild(tr);
+  });
+  if (filas.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6">Ninguno de los líderes actuales juega hoy.</td></tr>`;
+  }
+}
+
+async function construirModeloProps(juegos, soLeaders, batLeaders) {
+  jugadoresPropData = [];
+  const equiposHoy = {};
+  juegos.forEach(g => {
+    equiposHoy[g.homeId] = { rivalId: g.awayId, rivalNombre: g.awayName };
+    equiposHoy[g.awayId] = { rivalId: g.homeId, rivalNombre: g.homeName };
+  });
+  const pitchersHoy = [];
+  juegos.forEach(g => {
+    if (g.homePitcherId) pitchersHoy.push({ id: g.homePitcherId, nombre: g.homePitcher, equipoId: g.homeId, rivalId: g.awayId, rivalNombre: g.awayName });
+    if (g.awayPitcherId) pitchersHoy.push({ id: g.awayPitcherId, nombre: g.awayPitcher, equipoId: g.awayId, rivalId: g.homeId, rivalNombre: g.homeName });
+  });
+  for (const p of pitchersHoy) {
+    const log = await fetchGameLog(p.id, "pitching");
+    if (log.length === 0) continue;
+    const soRecientes = log.map(s => parseInt(s.stat.strikeOuts || 0));
+    const promRecienteSO = promedio(soRecientes);
+    const seasonLeader = soLeaders.find(l => l.nombre === p.nombre);
+    const promTemporadaSO = seasonLeader ? seasonLeader.valor / Math.max(log.length, 1) : promRecienteSO;
+    const rival = teamsData.find(e => e.id === p.rivalId);
+    const ajusteRival = rival ? (rival.RA_G > 4.3 ? 1.08 : 0.93) : 1.0;
+    const lambdaSO = promRecienteSO * 0.6 + promTemporadaSO * 0.4;
+    jugadoresPropData.push({
+      nombre: p.nombre, tipo: "SO", rival: p.rivalNombre,
+      promTemporada: promTemporadaSO.toFixed(2), promReciente: promRecienteSO.toFixed(2),
+      lambda: (lambdaSO * ajusteRival).toFixed(2),
+      tendencia: promRecienteSO > promTemporadaSO ? "📈 Al alza" : "📉 A la baja",
+      ajusteTxt: rival ? (rival.RA_G > 4.3 ? "Rival vulnerable (+8%)" : "Rival sólido (-7%)") : "N/D"
+    });
+  }
+  const bateadoresHoy = [];
+  batLeaders.forEach(l => {
+    if (equiposHoy[l.equipoId]) bateadoresHoy.push({ nombre: l.nombre, equipoId: l.equipoId, ...equiposHoy[l.equipoId], avgTemporada: l.avg });
+  });
+  for (const b of bateadoresHoy.slice(0, 8)) {
+    const rival = teamsData.find(e => e.id === b.rivalId);
+    const ajusteRival = rival ? (rival.RA_G > 4.5 ? 1.1 : 0.9) : 1.0;
+    const avgNum = parseFloat(b.avgTemporada) || 0.25;
+    const lambdaH = avgNum * 4.2 * ajusteRival;
+    jugadoresPropData.push({
+      nombre: b.nombre, tipo: "H", rival: b.rivalNombre,
+      promTemporada: b.avgTemporada, promReciente: b.avgTemporada,
+      lambda: lambdaH.toFixed(2), tendencia: "➖ Estable (temporada)",
+      ajusteTxt: rival ? (rival.RA_G > 4.5 ? "Pitcheo rival débil (+10%)" : "Pitcheo rival sólido (-10%)") : "N/D"
+    });
+  }
+  renderTablaFormaReciente();
+  poblarSelectorProps();
+}
+
+function renderTablaFormaReciente() {
+  const tbody = document.querySelector("#tablaFormaReciente tbody");
+  tbody.innerHTML = "";
+  jugadoresPropData.forEach(j => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${j.nombre} (${j.tipo === "SO" ? "P" : "B"})</td><td>vs ${j.rival}</td>
+      <td>${j.promTemporada}</td><td>${j.promReciente}</td><td>${j.tendencia}</td><td>${j.ajusteTxt}</td>`;
+    tbody.appendChild(tr);
+  });
+  if (jugadoresPropData.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6">No hay suficientes datos de líderes jugando hoy.</td></tr>`;
+  }
+}
+
+function poblarSelectorProps() {
+  const sel = document.getElementById("selJugadorProp");
+  sel.innerHTML = "";
+  jugadoresPropData.forEach((j, idx) => {
+    const opt = document.createElement("option");
+    opt.value = idx;
+    opt.textContent = `${j.nombre} (${j.tipo === "SO" ? "Ponches" : "Hits"}) vs ${j.rival}`;
+    sel.appendChild(opt);
+  });
+}
+
+function calcularProbabilidadProp() {
+  const idx = parseInt(document.getElementById("selJugadorProp").value);
+  const linea = parseFloat(document.getElementById("lineaProp").value);
+  const div = document.getElementById("resultadoProp");
+  const j = jugadoresPropData[idx];
+  if (!j || isNaN(linea)) {
+    div.innerHTML = `<span class="neg">Selecciona un jugador y una línea válida.</span>`;
+    return;
+  }
+  const lambda = parseFloat(j.lambda);
+  const probOver = probOverPoisson(linea, lambda);
+  const probUnder = 1 - probOver;
+  const badge = probOver > 0.55
+    ? `<span class="badge badge-value">✅ OVER con valor (${(probOver*100).toFixed(1)}%)</span>`
+    : probUnder > 0.55
+    ? `<span class="badge badge-value">✅ UNDER con valor (${(probUnder*100).toFixed(1)}%)</span>`
+    : `<span class="badge badge-novalue">➖ Sin borde claro</span>`;
+  div.innerHTML = `
+    <div class="matchup-row">
+      <div>Proyección (λ): <b>${lambda.toFixed(2)}</b></div>
+      <div>Prob. Over ${linea}: <b>${(probOver*100).toFixed(1)}%</b></div>
+      <div>Prob. Under ${linea}: <b>${(probUnder*100).toFixed(1)}%</b></div>
+      <div>${badge}</div>
+      <div><small>vs ${j.rival}</small></div>
+    </div>`;
+}
+
+async function actualizarTodo() {
+  const status = document.getElementById("statusText");
+  status.textContent = "⏳ Actualizando datos desde MLB Stats API...";
+  mejorEvGlobal = { valor: -Infinity, descripcion: "" };
+  try {
+    const [equipos, soLeaders, batLeaders, juegos] = await Promise.all([
+      fetchStandings(), fetchStrikeoutLeaders(), fetchBattingLeaders(), fetchTodayGames()
+    ]);
+    teamsData = equipos; soLeadersGlobal = soLeaders; batLeadersGlobal = batLeaders; gamesToday = juegos;
+    renderStandings(equipos);
+    renderRuns(equipos);
+    renderSO(soLeaders);
+    renderBateo(batLeaders);
+    poblarSelectores(equipos);
+    renderGamesEV(juegos);
+    await renderRecomendaciones(juegos, soLeaders, batLeaders);
+    await construirModeloProps(juegos, soLeaders, batLeaders);
+    const ahora = new Date().toLocaleString('es-ES');
+    status.textContent = `✅ Última actualización: ${ahora} · ${juegos.length} partidos hoy`;
+  } catch (err) {
+    status.textContent = "❌ Error al actualizar datos: " + err.message;
+    console.error(err);
+  }
+}
+
+actualizarTodo();
+setInterval(actualizarTodo, 6 * 60 * 60 * 1000);
+</script>
+</body>
+</html>
